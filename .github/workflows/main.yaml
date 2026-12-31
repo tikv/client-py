@@ -4,32 +4,49 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   macos:
-    runs-on: macos-latest
+    # Test the x86_64 wheel with an Intel Python interpreter.
+    runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-python@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.11
           architecture: x64
       - name: Install Rust toolchain
-        uses: actions-rs/toolchain@v1
+        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
         with:
           toolchain: nightly-2023-10-24
           profile: minimal
           default: true
       - name: Install protoc
-        run: brew install protobuf
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/protocolbuffers/protobuf/releases/download/v24.4/protoc-24.4-osx-x86_64.zip \
+            --output "$RUNNER_TEMP/protoc.zip"
+          echo "6c3b6bf4038d733b6d31f1cc4516a656570b5b5aafb966b650f8182afd0b98cf  $RUNNER_TEMP/protoc.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
       - name: Build wheels - x86_64
-        uses: messense/maturin-action@v1
+        uses: messense/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           target: x86_64
           args: --release --out dist
       - name: Install built wheel - x86_64
         run: |
           cd dist
-          pip install tikv_client --no-index --find-links . --force-reinstall
+          shopt -s nullglob
+          GLOBIGNORE='*universal2*'
+          wheels=(tikv_client-*-macosx_*_x86_64.whl)
+          if (( ${#wheels[@]} != 1 )); then
+            echo "Expected one Intel-only wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          python -m pip install --no-index --force-reinstall "${wheels[0]}"
       - name: Install test packages
         run: |
           ./tests/run-tikv.sh
@@ -38,23 +55,30 @@ jobs:
         run: |
           pytest -sv tests
       - name: Build wheels - universal2
-        uses: messense/maturin-action@v1
+        uses: messense/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           target: universal2-apple-darwin
           args: --release --out dist
       - name: Install built wheel - universal2
         run: |
           cd dist
-          pip install tikv_client --no-index --find-links . --force-reinstall
+          shopt -s nullglob
+          wheels=(tikv_client-*-macosx_*_universal2*.whl)
+          if (( ${#wheels[@]} != 1 )); then
+            echo "Expected one universal2 wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          python -m pip install --no-index --force-reinstall "${wheels[0]}"
           python -c "import tikv_client"
       - name: Run tests - universal2
         run: |
           pytest -sv tests
       - name: Upload wheels
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wheels
+          name: wheels-release-macos
           path: dist/*.whl
+          if-no-files-found: error
 
   windows:
     runs-on: windows-latest
@@ -62,25 +86,25 @@ jobs:
       matrix:
         target: [x64, x86]
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-python@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.11
           architecture: ${{ matrix.target }}
       - name: Add MSBuild to PATH
-        uses: microsoft/setup-msbuild@v1.0.2
+        uses: microsoft/setup-msbuild@c26a08ba26249b81327e26f6ef381897b6a8754d # v1.0.2
       - name: Install LLVM
         run: choco install -y llvm
       - name: Install protoc
         run: choco install -y protoc
       - name: Install Rust toolchain
-        uses: actions-rs/toolchain@v1
+        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
         with:
           toolchain: nightly-2023-10-24
           profile: minimal
           default: true
       - name: Build wheels
-        uses: messense/maturin-action@v1
+        uses: messense/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           target: ${{ matrix.target }}
           args: --release --out dist
@@ -90,10 +114,11 @@ jobs:
           pip install tikv_client --no-index --find-links . --force-reinstall
           python -c "import tikv_client"
       - name: Upload wheels
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wheels
+          name: wheels-release-windows-${{ matrix.target }}
           path: dist/*.whl
+          if-no-files-found: error
 
   linux:
     runs-on: ubuntu-latest
@@ -101,14 +126,14 @@ jobs:
       matrix:
         target: [x86_64]
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-python@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.11
           architecture: x64
 
       - name: Build Wheels
-        uses: PyO3/maturin-action@v1
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           before-script-linux: |
             # If we're running on rhel centos, install needed packages.
@@ -148,10 +173,11 @@ jobs:
         run: |
           pytest -sv tests
       - name: Upload wheels
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wheels
+          name: wheels-release-linux
           path: dist/*.whl
+          if-no-files-found: error
 
   # linux-cross:
   #   runs-on: ubuntu-latest
@@ -199,19 +225,26 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     if: "startsWith(github.ref, 'refs/tags/')"
-    # needs: [ macos, windows, linux ]
-    needs: [macos, linux]
+    needs: [macos, windows, linux]
     steps:
-      - uses: actions/download-artifact@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: wheels
-      - uses: actions/setup-python@v2
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheels-release-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.11
+      - name: Verify release wheels
+        run: python .github/scripts/verify_release_wheels.py dist "$GITHUB_REF_NAME"
       - name: Publish to PyPi
         env:
           TWINE_USERNAME: ${{ secrets.PYPI_USERNAME }}
           TWINE_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
         run: |
           pip install --upgrade twine
-          twine upload --skip-existing *
+          twine upload --skip-existing dist/*.whl
