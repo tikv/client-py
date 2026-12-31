@@ -238,8 +238,13 @@ jobs:
       - name: Verify release wheels
         shell: python
         run: |
+          import os
           import re
           from pathlib import Path
+
+          release_version = os.environ.get("GITHUB_REF_NAME")
+          if not release_version:
+              raise SystemExit("Missing release tag (GITHUB_REF_NAME)")
 
           expected = {
               "macOS universal2": r"macosx_\d+_\d+_universal2",
@@ -250,10 +255,18 @@ jobs:
           }
           found = {}
           for wheel in Path("dist").glob("*.whl"):
-              match = re.fullmatch(r"tikv_client-[^-]+-cp311-cp311-([\w.]+)", wheel.stem)
+              match = re.fullmatch(
+                  r"tikv_client-(?P<version>[^-]+)-cp311-cp311-(?P<platform_tags>[\w.]+)",
+                  wheel.stem,
+              )
               if not match:
                   raise SystemExit(f"Unexpected wheel: {wheel.name}")
-              tags = match.group(1).split(".")
+              version = match.group("version")
+              if version != release_version:
+                  raise SystemExit(
+                      f"Wheel {wheel.name} has version {version}, expected {release_version} from the release tag"
+                  )
+              tags = match.group("platform_tags").split(".")
               for platform, pattern in expected.items():
                   if any(re.fullmatch(pattern, tag) for tag in tags):
                       if platform in found:
