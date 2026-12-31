@@ -4,7 +4,7 @@ MAX_TIMEOUT=60
 COMMAND="nc -zv 127.0.0.1 2379"
 
 INSTALL_SCRIPT_PATH="./install.sh"
-TIUP_BIN="$HOME/.tiup/bin/tiup"
+TIUP_BIN="${TIUP_HOME:-$HOME/.tiup}/bin/tiup"
 
 start_tikv() {
 	# tiup installation
