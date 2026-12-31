@@ -3,21 +3,12 @@ MAX_RETRIES=3
 MAX_TIMEOUT=60
 COMMAND="nc -zv 127.0.0.1 2379"
 
-unameOut="$(uname -s)"
-case "${unameOut}" in
-Linux*) machine=Linux ;;
-Darwin*) machine=Mac ;;
-CYGWIN*) machine=Cygwin ;;
-MINGW*) machine=MinGw ;;
-*) machine="UNKNOWN:${unameOut}" ;;
-esac
-
 INSTALL_SCRIPT_PATH="./install.sh"
 TIUP_BIN="$HOME/.tiup/bin/tiup"
 
 start_tikv() {
 	# tiup installation
-	if ! [ -e $TIUP_BIN ]; then
+	if ! [ -x "$TIUP_BIN" ]; then
 		if ! [ -e $INSTALL_SCRIPT_PATH ]; then
 			echo $INSTALL_SCRIPT_PATH
 			curl --proto '=https' --tlsv1.2 -sSf https://tiup-mirrors.pingcap.com/install.sh -o $INSTALL_SCRIPT_PATH
@@ -26,21 +17,13 @@ start_tikv() {
 
 		sh $INSTALL_SCRIPT_PATH
 
-		if [ "$machine" = "Mac" ] && [ -f "$HOME/.bash_profile" ]; then
-			source "$HOME/.bash_profile"
-		elif [ -f "$HOME/.profile" ]; then
-			source "$HOME/.profile"
-		else
-			echo "Error: Neither .bash_profile nor .profile found."
-		fi
-
 		# we synchronously install all required components here, so `tiup playground` does not.
-		tiup install playground
-		tiup install tikv
-		tiup install pd
+		"$TIUP_BIN" install playground
+		"$TIUP_BIN" install tikv
+		"$TIUP_BIN" install pd
 	fi
 
-	tiup playground --mode tikv-slim --without-monitor &
+	"$TIUP_BIN" playground --mode tikv-slim --without-monitor &
 
 	start_time=$(date +%s)
 
