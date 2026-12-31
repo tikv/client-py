@@ -39,7 +39,14 @@ jobs:
       - name: Install built wheel - x86_64
         run: |
           cd dist
-          pip install tikv_client --no-index --find-links . --force-reinstall
+          shopt -s nullglob
+          GLOBIGNORE='*universal2*'
+          wheels=(tikv_client-*-macosx_*_x86_64.whl)
+          if (( ${#wheels[@]} != 1 )); then
+            echo "Expected one Intel-only wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          python -m pip install --no-index --force-reinstall "${wheels[0]}"
       - name: Install test packages
         run: |
           ./tests/run-tikv.sh
@@ -55,7 +62,13 @@ jobs:
       - name: Install built wheel - universal2
         run: |
           cd dist
-          pip install tikv_client --no-index --find-links . --force-reinstall
+          shopt -s nullglob
+          wheels=(tikv_client-*-macosx_*_universal2*.whl)
+          if (( ${#wheels[@]} != 1 )); then
+            echo "Expected one universal2 wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          python -m pip install --no-index --force-reinstall "${wheels[0]}"
           python -c "import tikv_client"
       - name: Run tests - universal2
         run: |
@@ -65,6 +78,7 @@ jobs:
         with:
           name: wheels-release-macos
           path: dist/*.whl
+          if-no-files-found: error
 
   windows:
     runs-on: windows-latest
@@ -104,6 +118,7 @@ jobs:
         with:
           name: wheels-release-windows-${{ matrix.target }}
           path: dist/*.whl
+          if-no-files-found: error
 
   linux:
     runs-on: ubuntu-latest
@@ -162,6 +177,7 @@ jobs:
         with:
           name: wheels-release-linux
           path: dist/*.whl
+          if-no-files-found: error
 
   # linux-cross:
   #   runs-on: ubuntu-latest
@@ -219,6 +235,37 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.11
+      - name: Verify release wheels
+        shell: python
+        run: |
+          import re
+          from pathlib import Path
+
+          expected = {
+              "macOS universal2": r"macosx_\d+_\d+_universal2",
+              "macOS Intel": r"macosx_\d+_\d+_x86_64",
+              "Linux x86_64": r"manylinux[\d_]+_x86_64",
+              "Windows x64": "win_amd64",
+              "Windows x86": "win32",
+          }
+          found = {}
+          for wheel in Path("dist").glob("*.whl"):
+              match = re.fullmatch(r"tikv_client-[^-]+-cp311-cp311-([\w.]+)", wheel.stem)
+              if not match:
+                  raise SystemExit(f"Unexpected wheel: {wheel.name}")
+              tags = match.group(1).split(".")
+              for platform, pattern in expected.items():
+                  if any(re.fullmatch(pattern, tag) for tag in tags):
+                      if platform in found:
+                          raise SystemExit(f"Duplicate {platform} wheels: {found[platform]}, {wheel.name}")
+                      found[platform] = wheel.name
+                      break
+              else:
+                  raise SystemExit(f"Unexpected wheel: {wheel.name}")
+
+          missing = expected.keys() - found.keys()
+          if missing:
+              raise SystemExit(f"Missing wheels: {', '.join(sorted(missing))}")
       - name: Publish to PyPi
         env:
           TWINE_USERNAME: ${{ secrets.PYPI_USERNAME }}

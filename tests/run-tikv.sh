@@ -5,6 +5,9 @@ COMMAND="nc -zv 127.0.0.1 2379"
 
 INSTALL_SCRIPT_PATH="./install.sh"
 TIUP_BIN="${TIUP_HOME:-$HOME/.tiup}/bin/tiup"
+if [ ! -x "$TIUP_BIN" ] && tiup_path="$(command -v tiup)"; then
+	TIUP_BIN="$tiup_path"
+fi
 
 start_tikv() {
 	# tiup installation
